@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""List the largest regular files below a directory."""
+
+from __future__ import annotations
+
+import argparse
+import heapq
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(order=True)
+class Item:
+    size: int
+    path: str
+
+
+def human_size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024 or unit == "TiB":
+            return f"{value:.1f} {unit}" if unit != "B" else f"{size} B"
+        value /= 1024
+    return f"{size} B"
+
+
+def largest_files(root: Path, count: int, all_filesystems: bool) -> list[Item]:
+    root = root.resolve()
+    root_device = root.stat().st_dev
+    heap: list[Item] = []
+
+    # Iterative traversal avoids recursion limits and does not follow symlinks.
+    pending = [root]
+    while pending:
+        directory = pending.pop()
+        try:
+            entries = list(os.scandir(directory))
+        except OSError as exc:
+            print(f"bigfiles: 跳过 {directory}: {exc.strerror}", file=sys.stderr)
+            continue
+        for entry in entries:
+            try:
+                if entry.is_symlink():
+                    continue
+                stat = entry.stat(follow_symlinks=False)
+                if os.name != "nt" and not all_filesystems and stat.st_dev != root_device:
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(Path(entry.path))
+                elif entry.is_file(follow_symlinks=False):
+                    item = Item(stat.st_size, entry.path)
+                    if len(heap) < count:
+                        heapq.heappush(heap, item)
+                    elif item.size > heap[0].size:
+                        heapq.heapreplace(heap, item)
+            except OSError:
+                continue
+    return sorted(heap, reverse=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="显示目录中最大的普通文件")
+    parser.add_argument("directory", nargs="?", default=".", help="起始目录")
+    parser.add_argument("-n", "--count", type=int, default=20, help="结果数量（默认 20）")
+    parser.add_argument("--all-filesystems", action="store_true", help="允许跨挂载点扫描")
+    args = parser.parse_args()
+    if args.count < 1:
+        parser.error("--count 必须大于 0")
+    root = Path(args.directory)
+    if not root.is_dir():
+        parser.error(f"不是目录: {root}")
+    for item in largest_files(root, args.count, args.all_filesystems):
+        print(f"{human_size(item.size):>10}  {item.path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

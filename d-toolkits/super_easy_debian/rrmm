@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+usage() { echo "用法: rrmm [--yes] [目录]  # 清空目录内容，默认当前目录"; }
+YES=0
+TARGET=""
+while (($#)); do
+    case "$1" in
+        --yes) YES=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) [[ -z "$TARGET" ]] || { usage >&2; exit 2; }; TARGET="$1"; shift ;;
+    esac
+done
+TARGET="${TARGET:-$PWD}"
+[[ -d "$TARGET" ]] || { echo "rrmm: 目录不存在: $TARGET" >&2; exit 1; }
+TARGET="$(cd -- "$TARGET" && pwd -P)"
+[[ "$TARGET" != "/" && "$TARGET" != "$HOME" ]] || { echo "rrmm: 拒绝清空 $TARGET" >&2; exit 1; }
+if (( ! YES )); then
+    read -r -p "确认清空 $TARGET 中的全部内容？输入 yes 继续: " answer
+    [[ "$answer" == "yes" ]] || { echo "已取消"; exit 0; }
+fi
+find "$TARGET" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +

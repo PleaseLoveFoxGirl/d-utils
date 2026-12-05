@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Safely list or extract common archive formats."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import zipfile
+from pathlib import Path, PurePosixPath
+
+
+def safe_name(name: str) -> bool:
+    normalized = name.replace("\\", "/")
+    path = PurePosixPath(normalized)
+    return bool(normalized) and not path.is_absolute() and ".." not in path.parts and not (
+        len(normalized) > 1 and normalized[1] == ":"
+    )
+
+
+def default_destination(archive: Path) -> Path:
+    name = archive.name
+    lowered = name.lower()
+    for suffix in (".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz", ".zip", ".tar", ".7z", ".rar"):
+        if lowered.endswith(suffix):
+            return archive.parent / name[: -len(suffix)]
+    return archive.parent / f"{name}.extracted"
+
+
+def list_tar(archive: Path) -> None:
+    with tarfile.open(archive, "r:*") as bundle:
+        for member in bundle:
+            print(member.name)
+
+
+def list_zip(archive: Path) -> None:
+    with zipfile.ZipFile(archive) as bundle:
+        for member in bundle.infolist():
+            print(member.filename)
+
+
+def extract_tar(archive: Path, destination: Path) -> None:
+    with tarfile.open(archive, "r:*") as bundle:
+        members = bundle.getmembers()
+        for member in members:
+            if not safe_name(member.name) or not (member.isdir() or member.isreg()):
+                raise ValueError(f"拒绝不安全或非常规的 tar 条目: {member.name}")
+        bundle.extractall(destination, members=members)
+
+
+def extract_zip(archive: Path, destination: Path) -> None:
+    with zipfile.ZipFile(archive) as bundle:
+        members = bundle.infolist()
+        for member in members:
+            mode = member.external_attr >> 16
+            if not safe_name(member.filename) or stat.S_ISLNK(mode):
+                raise ValueError(f"拒绝不安全或非常规的 zip 条目: {member.filename}")
+        bundle.extractall(destination, members=members)
+
+
+def extract_external(archive: Path, destination: Path) -> None:
+    executable = shutil.which("7z") or shutil.which("7zz")
+    if not executable:
+        raise RuntimeError("该格式需要 7z；请安装 p7zip-full")
+    subprocess.run([executable, "x", str(archive), f"-o{destination}", "-y"], check=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="安全解压 tar/zip，或通过 7z 解压 7z/rar")
+    parser.add_argument("archive", help="压缩包路径")
+    parser.add_argument("destination", nargs="?", help="目标目录（默认以压缩包命名）")
+    parser.add_argument("--list", action="store_true", help="只列出内容")
+    parser.add_argument("--force", action="store_true", help="允许目标目录已有内容")
+    args = parser.parse_args()
+    archive = Path(args.archive)
+    destination = Path(args.destination) if args.destination else default_destination(archive)
+    if not archive.is_file():
+        parser.error(f"压缩包不存在: {archive}")
+
+    try:
+        lowered = archive.name.lower()
+        is_tar = lowered.endswith((".tar", ".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz"))
+        is_zip = lowered.endswith(".zip")
+        if args.list:
+            if is_tar:
+                list_tar(archive)
+            elif is_zip:
+                list_zip(archive)
+            else:
+                raise RuntimeError("--list 目前支持 tar 和 zip")
+            return 0
+        if destination.exists() and any(destination.iterdir()) and not args.force:
+            raise RuntimeError(f"目标目录非空: {destination}（可用 --force 覆盖）")
+        destination.mkdir(parents=True, exist_ok=True)
+        if is_tar:
+            extract_tar(archive, destination)
+        elif is_zip:
+            extract_zip(archive, destination)
+        elif lowered.endswith((".7z", ".rar")):
+            extract_external(archive, destination)
+        else:
+            raise RuntimeError("不支持的扩展名")
+        print(f"已解压到 {destination.resolve()}")
+        return 0
+    except (OSError, ValueError, RuntimeError, tarfile.TarError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
+        print(f"extract: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

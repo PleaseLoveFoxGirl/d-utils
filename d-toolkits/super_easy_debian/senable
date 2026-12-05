@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+(($# > 0)) || { echo "用法: senable <systemd 单元...>" >&2; exit 2; }
+systemctl daemon-reload
+systemctl enable --now -- "$@"

@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1')"
+CLEAN=1
+INSTALL=1
+SUBMODULES=1
+BUILD_DIR="building"
+CONFIGURE_ARGS=()
+
+usage() {
+    cat <<'EOF'
+用法: bu [选项] [-- 构建系统参数]
+  -j, --jobs N       并行任务数（默认自动检测）
+  --build-dir DIR    CMake/Meson 构建目录（默认 building）
+  --no-clean         构建前不清理
+  --no-install       只构建，不安装
+  --no-submodules    不初始化 Git 子模块
+  -h, --help         显示帮助
+
+兼容旧参数 666，其含义等同于 --no-clean。
+EOF
+}
+
+while (($#)); do
+    case "$1" in
+        -j|--jobs)
+            [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || { echo "$1 需要正整数" >&2; exit 2; }
+            JOBS="$2"; shift 2 ;;
+        --build-dir)
+            [[ $# -ge 2 && -n "$2" ]] || { echo "--build-dir 需要目录" >&2; exit 2; }
+            BUILD_DIR="$2"; shift 2 ;;
+        --no-clean|666) CLEAN=0; shift ;;
+        --no-install) INSTALL=0; shift ;;
+        --no-submodules) SUBMODULES=0; shift ;;
+        -h|--help) usage; exit 0 ;;
+        --) shift; CONFIGURE_ARGS+=("$@"); break ;;
+        *) CONFIGURE_ARGS+=("$1"); shift ;;
+    esac
+done
+
+log() { printf '\n==> %s\n' "$*"; }
+die() { printf 'bu: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "缺少命令: $1"; }
+run() { printf '+ '; printf '%q ' "$@"; printf '\n'; "$@"; }
+
+SUDO=()
+if ((EUID != 0)) && command -v sudo >/dev/null 2>&1; then
+    SUDO=(sudo)
+fi
+
+if ((SUBMODULES)) && [[ -f .gitmodules ]]; then
+    need git
+    log "初始化 Git 子模块"
+    run git submodule update --init --recursive
+fi
+
+clean_make() {
+    if ((CLEAN)) && [[ -f Makefile || -f makefile || -f GNUmakefile ]]; then
+        log "清理旧构建"
+        if make -n distclean >/dev/null 2>&1; then
+            run make distclean
+        else
+            run make clean
+        fi
+    fi
+}
+
+build_make() {
+    need make
+    log "使用 Make 构建"
+    run make -j"$JOBS"
+    if ((INSTALL)); then
+        log "安装"
+        run "${SUDO[@]}" make install
+    fi
+}
+
+if [[ -f configure.ac || -f configure.in ]]; then
+    need autoreconf
+    need make
+    clean_make
+    log "生成 Autotools 构建文件"
+    run autoreconf -fi
+    [[ -x ./configure ]] || die "autoreconf 后 configure 不存在或不可执行"
+    run ./configure "${CONFIGURE_ARGS[@]}"
+    build_make
+elif [[ -f configure ]]; then
+    need make
+    clean_make
+    [[ -x ./configure ]] || die "configure 存在但不可执行"
+    log "运行 configure"
+    run ./configure "${CONFIGURE_ARGS[@]}"
+    build_make
+elif [[ -f CMakeLists.txt ]]; then
+    need cmake
+    if ((CLEAN)) && [[ -f "$BUILD_DIR/CMakeCache.txt" ]]; then
+        log "清理 CMake 构建"
+        run cmake --build "$BUILD_DIR" --target clean
+    fi
+    log "配置并构建 CMake 项目"
+    run cmake -S . -B "$BUILD_DIR" "${CONFIGURE_ARGS[@]}"
+    run cmake --build "$BUILD_DIR" --parallel "$JOBS"
+    if ((INSTALL)); then
+        log "安装"
+        run "${SUDO[@]}" cmake --install "$BUILD_DIR"
+    fi
+elif [[ -f meson.build ]]; then
+    need meson
+    log "配置并构建 Meson 项目"
+    if ((CLEAN)) && [[ -f "$BUILD_DIR/meson-private/coredata.dat" ]]; then
+        run meson compile -C "$BUILD_DIR" --clean
+    fi
+    if [[ -f "$BUILD_DIR/meson-private/coredata.dat" ]]; then
+        run meson setup --reconfigure "$BUILD_DIR" . "${CONFIGURE_ARGS[@]}"
+    else
+        run meson setup "$BUILD_DIR" . --buildtype=release -Ddefault_library=shared "${CONFIGURE_ARGS[@]}"
+    fi
+    run meson compile -C "$BUILD_DIR" -j "$JOBS"
+    if ((INSTALL)); then
+        log "安装"
+        run "${SUDO[@]}" meson install -C "$BUILD_DIR"
+    fi
+elif [[ -f Makefile.PL ]]; then
+    need perl
+    need cpanm
+    log "构建 Perl 模块"
+    run cpanm --installdeps .
+    run perl Makefile.PL "${CONFIGURE_ARGS[@]}"
+    run make -j"$JOBS"
+    run make test
+    if ((INSTALL)); then
+        run "${SUDO[@]}" make install
+    fi
+elif [[ -f Makefile || -f makefile || -f GNUmakefile ]]; then
+    ((${#CONFIGURE_ARGS[@]} == 0)) || die "纯 Makefile 项目不接受 configure 参数"
+    need make
+    clean_make
+    build_make
+else
+    die "没有发现可识别的构建配置文件"
+fi
+
+log "完成"

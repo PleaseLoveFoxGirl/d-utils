@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+(($# > 0)) || { echo "用法: clean-dw <软件包...>" >&2; exit 2; }
+SUDO=()
+((EUID == 0)) || SUDO=(sudo)
+exec "${SUDO[@]}" apt-get install -y --no-install-suggests --no-install-recommends -- "$@"

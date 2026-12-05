@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+usage() { echo "用法: killzip [--dry-run] [目录]  # 删除目录顶层的源码包、压缩包和签名"; }
+DRY=0
+TARGET="."
+if [[ "${1:-}" == "--dry-run" ]]; then DRY=1; shift; fi
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then usage; exit 0; fi
+if (($# > 1)); then usage >&2; exit 2; fi
+TARGET="${1:-$TARGET}"
+[[ -d "$TARGET" ]] || { echo "killzip: 目录不存在: $TARGET" >&2; exit 1; }
+TARGET="$(cd -- "$TARGET" && pwd -P)"
+[[ "$TARGET" != "/" ]] || { echo "killzip: 拒绝在根目录执行" >&2; exit 1; }
+EXTENSIONS=(tar tar.gz tar.xz tar.bz tar.bz2 tar.gz2 tar.zx zip gz gz2 bz bz2 xz zx rar 7zip 7z asc bsc dsc sha256 sha1 deb)
+for extension in "${EXTENSIONS[@]}"; do
+    if ((DRY)); then
+        find "$TARGET" -maxdepth 1 -type f -iname "*.$extension" -print
+    else
+        find "$TARGET" -maxdepth 1 -type f -iname "*.$extension" -print -delete
+    fi
+done

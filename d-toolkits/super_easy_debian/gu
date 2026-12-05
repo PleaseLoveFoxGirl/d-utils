@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+if [[ -f .gitmodules ]]; then
+    git submodule update --init --recursive
+fi
+BUILD_DIR="${1:-build_dir_for_build}"
+mkdir -p -- "$BUILD_DIR"
+printf '构建目录已就绪: %s\n' "$(cd -- "$BUILD_DIR" && pwd -P)"

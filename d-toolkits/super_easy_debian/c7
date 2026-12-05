@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+(($# > 0)) || { echo "用法: c7 <路径...>  # 给当前用户 rwx，并移除组/其他用户的写权限" >&2; exit 2; }
+chmod u+rwx,go-w -- "$@"

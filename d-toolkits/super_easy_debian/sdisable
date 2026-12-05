@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+(($# > 0)) || { echo "用法: sdisable <systemd 单元...>" >&2; exit 2; }
+systemctl disable --now -- "$@"

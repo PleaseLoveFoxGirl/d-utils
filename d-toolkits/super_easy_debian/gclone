@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+if (($# == 0)); then
+    echo "用法: gclone <git clone 参数...>" >&2
+    exit 2
+fi
+exec git clone --recursive "$@"

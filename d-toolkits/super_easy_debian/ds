@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+(($# > 0)) || { echo "用法: ds <源码包...>" >&2; exit 2; }
+for package in "$@"; do
+    vcs_url="$({ apt-cache showsrc "$package" 2>/dev/null || true; } | awk '$1 == "Vcs-Git:" {print $2; exit}')"
+    if [[ -n "$vcs_url" ]]; then
+        echo "下载 $package 的 Git 源码"
+        if ! git clone --recursive "$vcs_url" "$package-src"; then
+            echo "Git 下载失败，改用 apt-get source" >&2
+            apt-get source --download-only "$package"
+        fi
+    else
+        apt-get source --download-only "$package"
+    fi
+done

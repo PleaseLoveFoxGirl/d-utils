@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+command -v ss >/dev/null 2>&1 || { echo "ports: 需要 iproute2 提供的 ss 命令" >&2; exit 1; }
+FILTER="${1:-}"
+ss -tulpn | awk -v filter="$FILTER" 'NR == 1 || filter == "" || index($0, filter)'

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+section() { printf '\n\033[1m%s\033[0m\n' "$1"; }
+
+section "系统"
+if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    printf '发行版: %s\n' "${PRETTY_NAME:-未知}"
+fi
+printf '主机名: %s\n' "$(hostname 2>/dev/null || printf '未知')"
+printf '内核: %s\n' "$(uname -srmo 2>/dev/null || uname -a)"
+printf '运行时间: %s\n' "$(uptime -p 2>/dev/null || uptime)"
+printf '处理器线程: %s\n' "$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '未知')"
+
+section "内存"
+if command -v free >/dev/null 2>&1; then free -h; else echo "free 不可用"; fi
+
+section "根文件系统"
+df -h /
+
+section "网络地址"
+if command -v ip >/dev/null 2>&1; then
+    ip -brief address
+else
+    echo "ip 不可用（安装 iproute2）"
+fi
+
+section "高负载进程"
+ps -eo pid,comm,%cpu,%mem --sort=-%cpu 2>/dev/null | head -n 6 || true

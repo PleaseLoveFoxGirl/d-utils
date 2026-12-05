@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+BUILD_DIR="${BUILD_DIR:-building}"
+if [[ -f Makefile || -f makefile || -f GNUmakefile ]]; then
+    make clean
+fi
+if [[ -f "$BUILD_DIR/CMakeCache.txt" ]]; then
+    cmake --build "$BUILD_DIR" --target clean
+fi
+if [[ -f "$BUILD_DIR/meson-private/coredata.dat" ]]; then
+    meson compile -C "$BUILD_DIR" --clean
+fi

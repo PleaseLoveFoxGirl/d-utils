@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+SUDO=()
+((EUID == 0)) || SUDO=(sudo)
+"${SUDO[@]}" apt-get autoremove --purge
+"${SUDO[@]}" apt-get autoclean
